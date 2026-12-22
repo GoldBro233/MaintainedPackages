@@ -11,7 +11,7 @@
 - 只提取并安装 `bin/HillstoneSecureConnectService`、`resources/` 和 `HillstoneSecureConnect/privacy.txt`（安装为 `LICENSE-Hillstone`），彻底剥离 Qt5 GUI (`HillstoneSecureConnect`)、`lib/`、`plugins/`、桌面图标与厂商安装脚本。
 - 安装布局遵循 FHS：
   - `/usr/bin/hillstone-scc-cli`
-  - `/usr/libexec/hillstone-scc/HillstoneSecureConnectService`
+  - `/usr/lib/hillstone-scc-cli/HillstoneSecureConnectService`
   - `/usr/share/hillstone-scc-cli/resources/`
   - `/usr/lib/systemd/system/hillstone-scc.service`
   - `/usr/share/doc/hillstone-scc-cli/{README.md,config.example.toml}`
@@ -22,7 +22,7 @@
 - 保留 `options=('!strip' '!debug' '!lto')`：避免破坏预编译厂商二进制（`HillstoneSecureConnectService` 未 strip 且含自有符号）以及避免 LTO 影响打包结果。
 - `makedepends` 使用 `rust` 而非虚拟包 `cargo`，保证 CI `pacman -S --noconfirm` 可无交互安装。
 - `aur_extra_files` 包含 `extract-hillstone-core.py`、`hillstone-scc.service` 与 `hillstone-scc-cli.install`。
-- `namcap` 对 `/usr/libexec/hillstone-scc/HillstoneSecureConnectService` 的路径提示以及厂商预编译二进制的 RELRO / PIE / unstripped / unused-link 提示均为已知预期（与 `hillstone-scc-cli` v0.1.0 默认 FHS `libexec` 搜索路径保持一致）。
+- 核心服务二进制安装于 Arch 标准的 `/usr/lib/hillstone-scc-cli/HillstoneSecureConnectService`（已消除旧版 `/usr/libexec/` 的 `namcap E:` 报错）；厂商预编译 ELF 的 RELRO / PIE / unstripped / unused-link 提示均为已知预期。
 
 ## 验证重点
 
