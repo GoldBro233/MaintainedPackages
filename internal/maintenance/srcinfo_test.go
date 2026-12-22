@@ -104,7 +104,7 @@ func TestMetadataDependencies(t *testing.T) {
 func TestMetadataStaticVersionUpdatesPreserveOtherBytes(t *testing.T) {
 	input := "# comment\npkgname=fixture-bin\npkgver='1.9' # old\npkgrel=23\n  pkgver=unchanged\npackage() { printf '%s' \"$pkgver\"; }"
 	want := "# comment\npkgname=fixture-bin\npkgver=1.10\npkgrel=1\n  pkgver=unchanged\npackage() { printf '%s' \"$pkgver\"; }"
-	got, err := updatedPKGBUILD([]byte(input), "1.10")
+	got, err := updatedPKGBUILD([]byte(input), "1.10", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestMetadataStaticVersionUpdatesPreserveOtherBytes(t *testing.T) {
 		t.Fatalf("updated bytes = %q, want %q", got, want)
 	}
 	for _, raw := range []string{"pkgver=1\n", "pkgver=1\npkgver=2\npkgrel=1\n", " pkgver=1\npkgrel=1\n", "pkgver=1\npkgrel=1\npkgrel=2\n"} {
-		if _, err := updatedPKGBUILD([]byte(raw), "2"); err == nil {
+		if _, err := updatedPKGBUILD([]byte(raw), "2", ""); err == nil {
 			t.Fatalf("accepted ambiguous assignments %q", raw)
 		}
 	}
