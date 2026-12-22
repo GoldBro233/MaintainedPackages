@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 type Config struct {
@@ -17,9 +19,24 @@ type Config struct {
 type Package struct {
 	Name          string   `json:"name"`
 	Enabled       bool     `json:"enabled"`
-	UpstreamRepo  string   `json:"upstream_repo"`
-	TagPrefix     string   `json:"tag_prefix"`
+	UpstreamRepo  string   `json:"upstream_repo,omitempty"`
+	TagPrefix     string   `json:"tag_prefix,omitempty"`
+	UpstreamURL   string   `json:"upstream_url,omitempty"`
+	VersionRegex  string   `json:"version_regex,omitempty"`
 	AURExtraFiles []string `json:"aur_extra_files"`
+}
+
+func isSafeHTTPSURL(raw string) bool {
+	if raw == "" || strings.ContainsRune(raw, '\'') {
+		return false
+	}
+	for _, r := range raw {
+		if r < 32 || r == 127 || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
 }
 
 var packageNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9@._+\-]*$`)
@@ -73,7 +90,7 @@ func parseConfig(data []byte) (Config, error) {
 		}
 		for key := range fields {
 			switch key {
-			case "name", "enabled", "upstream_repo", "tag_prefix", "aur_extra_files":
+			case "name", "enabled", "upstream_repo", "tag_prefix", "upstream_url", "version_regex", "aur_extra_files":
 			default:
 				return invalid(fmt.Errorf("unknown package field %q", key))
 			}
@@ -83,17 +100,40 @@ func parseConfig(data []byte) (Config, error) {
 		if err != nil || !packageNamePattern.MatchString(p.Name) {
 			return invalid(fmt.Errorf("invalid package name"))
 		}
-		p.UpstreamRepo, err = jsonString(fields["upstream_repo"])
-		if err != nil || !upstreamRepoPattern.MatchString(p.UpstreamRepo) {
-			return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
+		hasGitHub := fields["upstream_repo"] != nil || fields["tag_prefix"] != nil
+		hasRedirect := fields["upstream_url"] != nil || fields["version_regex"] != nil
+		if hasGitHub && hasRedirect {
+			return invalid(fmt.Errorf("cannot mix upstream_repo/tag_prefix with upstream_url/version_regex for %s", p.Name))
 		}
-		repoName := strings.SplitN(p.UpstreamRepo, "/", 2)[1]
-		if repoName == "." || repoName == ".." {
-			return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
+		if !hasGitHub && !hasRedirect {
+			return invalid(fmt.Errorf("missing upstream configuration for %s", p.Name))
 		}
-		p.TagPrefix, err = jsonString(fields["tag_prefix"])
-		if err != nil || !tagPrefixPattern.MatchString(p.TagPrefix) {
-			return invalid(fmt.Errorf("invalid tag_prefix for %s", p.Name))
+		if hasGitHub {
+			p.UpstreamRepo, err = jsonString(fields["upstream_repo"])
+			if err != nil || !upstreamRepoPattern.MatchString(p.UpstreamRepo) {
+				return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
+			}
+			repoName := strings.SplitN(p.UpstreamRepo, "/", 2)[1]
+			if repoName == "." || repoName == ".." {
+				return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
+			}
+			p.TagPrefix, err = jsonString(fields["tag_prefix"])
+			if err != nil || !tagPrefixPattern.MatchString(p.TagPrefix) {
+				return invalid(fmt.Errorf("invalid tag_prefix for %s", p.Name))
+			}
+		} else {
+			p.UpstreamURL, err = jsonString(fields["upstream_url"])
+			if err != nil || !isSafeHTTPSURL(p.UpstreamURL) {
+				return invalid(fmt.Errorf("invalid upstream_url for %s", p.Name))
+			}
+			p.VersionRegex, err = jsonString(fields["version_regex"])
+			if err != nil || p.VersionRegex == "" {
+				return invalid(fmt.Errorf("invalid version_regex for %s", p.Name))
+			}
+			re, err := regexp.Compile(p.VersionRegex)
+			if err != nil || re.NumSubexp() != 1 {
+				return invalid(fmt.Errorf("version_regex must compile with exactly one capture group for %s", p.Name))
+			}
 		}
 		var enabled *bool
 		if err := json.Unmarshal(fields["enabled"], &enabled); err != nil || enabled == nil {

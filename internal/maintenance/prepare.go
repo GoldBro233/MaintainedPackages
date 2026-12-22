@@ -9,45 +9,104 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
+type upstreamRelease struct {
+	Version string
+	URL     string
+}
+
 func (s *Service) latestVersion(ctx context.Context, p Package) (string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+p.UpstreamRepo+"/releases/latest", nil)
+	release, err := s.latestRelease(ctx, p)
 	if err != nil {
 		return "", err
 	}
+	return release.Version, nil
+}
+
+func (s *Service) latestRelease(ctx context.Context, p Package) (upstreamRelease, error) {
+	if p.UpstreamURL != "" {
+		return s.latestRedirectRelease(ctx, p)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+p.UpstreamRepo+"/releases/latest", nil)
+	if err != nil {
+		return upstreamRelease{}, err
+	}
 	response, err := s.client.Do(request)
 	if err != nil {
-		return "", fmt.Errorf("Cannot fetch upstream release: %w", err)
+		return upstreamRelease{}, fmt.Errorf("Cannot fetch upstream release: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", fmt.Errorf("Cannot fetch upstream release: HTTP %d", response.StatusCode)
+		return upstreamRelease{}, fmt.Errorf("Cannot fetch upstream release: HTTP %d", response.StatusCode)
 	}
 	var release struct {
 		TagName *string `json:"tag_name"`
 	}
 	decoder := json.NewDecoder(response.Body)
 	if err := decoder.Decode(&release); err != nil {
-		return "", fmt.Errorf("Invalid upstream release: %w", err)
+		return upstreamRelease{}, fmt.Errorf("Invalid upstream release: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return "", fmt.Errorf("Invalid upstream release JSON")
+		return upstreamRelease{}, fmt.Errorf("Invalid upstream release JSON")
 	}
 	if release.TagName == nil {
-		return "", fmt.Errorf("Missing upstream tag")
+		return upstreamRelease{}, fmt.Errorf("Missing upstream tag")
 	}
 	tag := *release.TagName
 	if !strings.HasPrefix(tag, p.TagPrefix) {
-		return "", fmt.Errorf("Unexpected upstream tag prefix: %s", tag)
+		return upstreamRelease{}, fmt.Errorf("Unexpected upstream tag prefix: %s", tag)
 	}
 	version := strings.TrimPrefix(tag, p.TagPrefix)
 	if !decimalVersionPattern.MatchString(version) {
-		return "", fmt.Errorf("Unexpected upstream tag format: %s", tag)
+		return upstreamRelease{}, fmt.Errorf("Unexpected upstream tag format: %s", tag)
 	}
-	return version, nil
+	return upstreamRelease{Version: version}, nil
+}
+
+func (s *Service) latestRedirectRelease(ctx context.Context, p Package) (upstreamRelease, error) {
+	re, err := regexp.Compile(p.VersionRegex)
+	if err != nil || re.NumSubexp() != 1 {
+		return upstreamRelease{}, fmt.Errorf("Invalid version_regex for %s", p.Name)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, p.UpstreamURL, nil)
+	if err != nil {
+		return upstreamRelease{}, err
+	}
+	client := *s.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return upstreamRelease{}, fmt.Errorf("Cannot check upstream redirect: %w", err)
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return upstreamRelease{}, fmt.Errorf("Expected redirect from upstream URL, got HTTP %d", response.StatusCode)
+	}
+	location := response.Header.Get("Location")
+	if location == "" {
+		return upstreamRelease{}, fmt.Errorf("Missing Location header in upstream redirect")
+	}
+	resolved, err := request.URL.Parse(location)
+	if err != nil {
+		return upstreamRelease{}, fmt.Errorf("Invalid Location header %q: %w", location, err)
+	}
+	resolvedURL := resolved.String()
+	if !isSafeHTTPSURL(resolvedURL) {
+		return upstreamRelease{}, fmt.Errorf("Unsafe or non-HTTPS redirect URL: %q", resolvedURL)
+	}
+	match := re.FindStringSubmatch(resolvedURL)
+	if len(match) != 2 || !decimalVersionPattern.MatchString(match[1]) {
+		return upstreamRelease{}, fmt.Errorf("Redirect URL does not match version_regex: %s", resolvedURL)
+	}
+	return upstreamRelease{Version: match[1], URL: resolvedURL}, nil
 }
 
 // Keep verified downloads beside the trusted recipe even when makepkg.conf
@@ -67,9 +126,16 @@ func (s *Service) metadata(ctx context.Context, dir, name string) ([]byte, Metad
 }
 
 // Only replace whole static assignment lines, leaving every other byte intact.
-func updatedPKGBUILD(data []byte, version string) ([]byte, error) {
+func updatedPKGBUILD(data []byte, version, upstreamURL string) ([]byte, error) {
+	if upstreamURL != "" && !isSafeHTTPSURL(upstreamURL) {
+		return nil, fmt.Errorf("Invalid upstream URL: %q", upstreamURL)
+	}
 	lines := bytes.SplitAfter(data, []byte("\n"))
-	for _, key := range []string{"pkgver", "pkgrel"} {
+	keys := []string{"pkgver", "pkgrel"}
+	if upstreamURL != "" {
+		keys = append(keys, "_upstream_url")
+	}
+	for _, key := range keys {
 		count := 0
 		for _, line := range lines {
 			if bytes.HasPrefix(line, []byte(key+"=")) {
@@ -89,6 +155,9 @@ func updatedPKGBUILD(data []byte, version string) ([]byte, error) {
 		if bytes.HasPrefix(line, []byte("pkgrel=")) {
 			replacement = "pkgrel=1"
 		}
+		if upstreamURL != "" && bytes.HasPrefix(line, []byte("_upstream_url=")) {
+			replacement = "_upstream_url='" + upstreamURL + "'"
+		}
 		if replacement == "" {
 			output.Write(line)
 			continue
@@ -101,13 +170,13 @@ func updatedPKGBUILD(data []byte, version string) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func (s *Service) updatePackage(ctx context.Context, dir, version string) error {
+func (s *Service) updatePackage(ctx context.Context, dir, version, upstreamURL string) error {
 	path := filepath.Join(dir, "PKGBUILD")
 	data, err := readRegularFile(path)
 	if err != nil {
 		return err
 	}
-	data, err = updatedPKGBUILD(data, version)
+	data, err = updatedPKGBUILD(data, version, upstreamURL)
 	if err != nil {
 		return err
 	}
@@ -186,17 +255,17 @@ func (s *Service) Prepare(ctx context.Context, name, dest string, opts PrepareOp
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	latest, err := s.latestVersion(ctx, p)
+	latest, err := s.latestRelease(ctx, p)
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	order, err := s.compareVersions(ctx, latest, current.Pkgver)
+	order, err := s.compareVersions(ctx, latest.Version, current.Pkgver)
 	if err != nil {
 		return PrepareResult{}, err
 	}
 	needVerify := order > 0
 	if needVerify {
-		if err := s.updatePackage(ctx, trusted, latest); err != nil {
+		if err := s.updatePackage(ctx, trusted, latest.Version, latest.URL); err != nil {
 			return PrepareResult{}, err
 		}
 	}

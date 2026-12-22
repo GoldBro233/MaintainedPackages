@@ -215,3 +215,53 @@ func TestConfigChecksDisabledRecipesAndExtras(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigRedirectUpstreamValidation(t *testing.T) {
+	valid := map[string]any{
+		"name":          "hillstone-scc-cli",
+		"enabled":       true,
+		"upstream_url":  "https://swupdate.hillstonenet.com:1338/sslvpn/download?os=linux",
+		"version_regex": `HillstoneSecureConnect_([0-9]+(?:\.[0-9]+)*)_[0-9a-f]+\.run$`,
+	}
+	cfg, err := parseConfig(coreJSON(t, map[string]any{"packages": []any{valid}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Packages[0].UpstreamURL == "" || cfg.Packages[0].VersionRegex == "" {
+		t.Fatalf("missing redirect fields: %#v", cfg.Packages[0])
+	}
+
+	invalidCases := []struct {
+		name   string
+		mutate func(m map[string]any)
+	}{
+		{"mix-repo", func(m map[string]any) { m["upstream_repo"] = "a/b" }},
+		{"mix-prefix", func(m map[string]any) { m["tag_prefix"] = "v" }},
+		{"missing-url", func(m map[string]any) { delete(m, "upstream_url") }},
+		{"missing-regex", func(m map[string]any) { delete(m, "version_regex") }},
+		{"http-url", func(m map[string]any) { m["upstream_url"] = "http://example.com/a" }},
+		{"quoted-url", func(m map[string]any) { m["upstream_url"] = "https://example.com/a'b" }},
+		{"space-url", func(m map[string]any) { m["upstream_url"] = "https://example.com/a b" }},
+		{"bad-regex", func(m map[string]any) { m["version_regex"] = "(" }},
+		{"no-group", func(m map[string]any) { m["version_regex"] = "[0-9]+" }},
+		{"two-groups", func(m map[string]any) { m["version_regex"] = "([0-9]+)\\.([0-9]+)" }},
+		{"neither-upstream", func(m map[string]any) {
+			delete(m, "upstream_url")
+			delete(m, "version_regex")
+		}},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := map[string]any{
+				"name":          valid["name"],
+				"enabled":       valid["enabled"],
+				"upstream_url":  valid["upstream_url"],
+				"version_regex": valid["version_regex"],
+			}
+			tc.mutate(rec)
+			if _, err := parseConfig(coreJSON(t, map[string]any{"packages": []any{rec}})); err == nil {
+				t.Fatalf("accepted invalid redirect config: %s", tc.name)
+			}
+		})
+	}
+}
