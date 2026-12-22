@@ -2,7 +2,7 @@
 
 通用流程见仓库根目录 [AGENTS.md](../../AGENTS.md)。本文件只记录此包的打包方式；当前版本、架构、依赖以 [PKGBUILD](PKGBUILD) 和 [.SRCINFO](.SRCINFO) 为准，启用状态与上游配置以 [packages.json](../../packages.json) 为准。
 
-本源码包已在 `packages.json` 中停用，CI 不再构建或发布它；日常发布使用 [hillstone-scc-cli-bin](../hillstone-scc-cli-bin/AGENTS.md)，其 CLI 二进制由 CLI 仓库自己的 CI 编译。
+本源码包已停止维护：`packages.json` 中保持停用，不要重新发布到 AUR，AUR 上的同名包改由 `hillstone-scc-cli-bin` 接替。日常发布使用 [hillstone-scc-cli-bin](../hillstone-scc-cli-bin/AGENTS.md)，其 CLI 二进制由 CLI 仓库自己的 CI 编译。
 
 ## 打包方式与布局
 

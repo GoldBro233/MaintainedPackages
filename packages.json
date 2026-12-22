@@ -7,6 +7,6 @@
     {"name": "wlan-auto-login-bin", "enabled": true, "upstream_repo": "SEUCXCS/wlan-auto-login", "tag_prefix": "v", "aur_extra_files": ["wlan-auto-login-bin.install"]},
     {"name": "floral-notepaper", "enabled": false, "upstream_repo": "Achilng/floral-notepaper", "tag_prefix": "v"},
     {"name": "hillstone-scc-cli", "enabled": false, "upstream_url": "https://swupdate.hillstonenet.com:1338/sslvpn/download?os=linux", "version_regex": "HillstoneSecureConnect_([0-9]+(?:\\.[0-9]+)*)_[0-9a-f]+\\.run$", "aur_extra_files": ["extract-hillstone-core.py", "hillstone-scc.service", "hillstone-scc-cli.install"]},
-    {"name": "hillstone-scc-cli-bin", "enabled": true, "upstream_url": "https://swupdate.hillstonenet.com:1338/sslvpn/download?os=linux", "version_regex": "HillstoneSecureConnect_([0-9]+(?:\\.[0-9]+)*)_[0-9a-f]+\\.run$", "aur_extra_files": ["extract-hillstone-core.py", "hillstone-scc.service", "hillstone-scc-cli-bin.install"]}
+    {"name": "hillstone-scc-cli-bin", "enabled": true, "upstream_url": "https://swupdate.hillstonenet.com:1338/sslvpn/download?os=linux", "version_regex": "HillstoneSecureConnect_([0-9]+(?:\\.[0-9]+)*)_[0-9a-f]+\\.run$", "component_repo": "GoldBro233/hillstone-scc-cli", "component_tag_prefix": "v", "aur_extra_files": ["extract-hillstone-core.py", "hillstone-scc.service", "hillstone-scc-cli-bin.install"]}
   ]
 }

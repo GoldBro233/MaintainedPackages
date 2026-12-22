@@ -10,8 +10,9 @@
 
 ## 版本与更新
 
-- `pkgver` 跟踪山石官方 `.run` 版本，由 `packages.json` 的 `upstream_url` + `version_regex` 自动更新，同时更新 `_upstream_url`。
-- `_cli_ver` 固定 CLI Release 版本，**不会自动更新**。升级时修改 `_cli_ver`、递增 `pkgrel`、运行 `updpkgsums`、重新生成 `.SRCINFO`，并与 Release 的 `SHA256SUMS` 核对。
+- `pkgver` 为 `<山石版本>_<CLI 版本>`，任一方发布新版都会自动更新 `pkgver` 并将 `pkgrel` 重置为 `1`。`_core_ver` 和 `_cli_ver` 从 `pkgver` 拆分得出，不要改成独立赋值。
+- 山石版本由 `packages.json` 的 `upstream_url` + `version_regex` 跟踪，更新时同步改写 `_upstream_url`；CLI 版本由 `component_repo` + `component_tag_prefix` 跟踪最新 GitHub Release。两部分分别比较，都不会降级。
+- 只修改配方时递增 `pkgrel`。CLI 归档的校验和可与 Release 的 `SHA256SUMS` 核对。
 - CLI 归档根目录包含 `hillstone-scc-cli`、`LICENSE`、`README.md` 和 `config.example.toml`；本地下载名包含版本，避免固定附件名导致缓存串版。
 
 ## 打包约束
