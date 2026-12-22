@@ -5,6 +5,7 @@
     {"name": "zigfetch", "enabled": true, "upstream_repo": "utox39/zigfetch", "tag_prefix": "v"},
     {"name": "picoforge-bin", "enabled": true, "upstream_repo": "librekeys/picoforge", "tag_prefix": "v", "aur_extra_files": ["LICENSE", "picoforge-LICENSE", "picoforge-bin.install"]},
     {"name": "wlan-auto-login-bin", "enabled": true, "upstream_repo": "SEUCXCS/wlan-auto-login", "tag_prefix": "v", "aur_extra_files": ["wlan-auto-login-bin.install"]},
-    {"name": "floral-notepaper", "enabled": false, "upstream_repo": "Achilng/floral-notepaper", "tag_prefix": "v"}
+    {"name": "floral-notepaper", "enabled": false, "upstream_repo": "Achilng/floral-notepaper", "tag_prefix": "v"},
+    {"name": "hillstone-scc-cli", "enabled": true, "upstream_url": "https://swupdate.hillstonenet.com:1338/sslvpn/download?os=linux", "version_regex": "HillstoneSecureConnect_([0-9]+(?:\\.[0-9]+)*)_[0-9a-f]+\\.run$", "aur_extra_files": ["extract-hillstone-core.py", "hillstone-scc.service", "hillstone-scc-cli.install"]}
   ]
 }
