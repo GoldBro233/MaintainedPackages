@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -101,6 +102,57 @@ func TestIntegrationPrepareVersions(t *testing.T) {
 			}
 			if manifest.Version != tc.want || manifest.SourceCommit != f.source {
 				t.Fatalf("manifest=%+v", manifest)
+			}
+		})
+	}
+}
+
+func TestIntegrationComponentVersions(t *testing.T) {
+	const upstream, regex = "https://vendor.example.com/download", `app_([0-9.]+)\.run$`
+	for _, tc := range []struct {
+		name, current, primary, component, want string
+		newer, primaryURL, invalid              bool
+	}{
+		{name: "synchronized", current: "5.7_0.9.0", primary: "5.7", component: "0.9.0", want: "5.7_0.9.0"},
+		{name: "component only", current: "5.7_0.9.0", primary: "5.7", component: "0.10.0", want: "5.7_0.10.0", newer: true},
+		{name: "primary only", current: "5.7_0.9.0", primary: "5.8", component: "0.9.0", want: "5.8_0.9.0", newer: true, primaryURL: true},
+		{name: "both", current: "5.7_0.9.0", primary: "5.8", component: "0.10.0", want: "5.8_0.10.0", newer: true, primaryURL: true},
+		{name: "primary older", current: "5.7_0.9.0", primary: "5.6", component: "0.10.0", want: "5.7_0.10.0", newer: true},
+		{name: "component older", current: "5.7_0.9.0", primary: "5.8", component: "0.8.0", want: "5.8_0.9.0", newer: true, primaryURL: true},
+		{name: "component invalid", current: "5.7_0.9.0", primary: "5.8", component: "0.10.0-rc1", invalid: true},
+		{name: "pkgver without component", current: "5.7", primary: "5.8", component: "0.10.0", invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			location := "https://cdn.example.com/app_" + tc.primary + ".run"
+			client := &http.Client{Transport: coreRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: r}
+				switch r.URL.String() {
+				case upstream:
+					response.StatusCode = http.StatusFound
+					response.Header.Set("Location", location)
+					response.Body = io.NopCloser(strings.NewReader(""))
+				case "https://api.github.com/repos/owner/cli/releases/latest":
+					response.Body = io.NopCloser(strings.NewReader(`{"tag_name":"v` + tc.component + `"}`))
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+				}
+				return response, nil
+			})}
+			s := &Service{client: client, runner: ExecRunner{Env: os.Environ()}, stderr: io.Discard}
+			p := Package{Name: fixtureName, UpstreamURL: upstream, VersionRegex: regex, ComponentRepo: "owner/cli", ComponentTagPrefix: "v"}
+			got, newer, err := s.resolveUpdate(context.Background(), p, tc.current)
+			if tc.invalid {
+				if err == nil {
+					t.Fatalf("accepted invalid update: %+v", got)
+				}
+				return
+			}
+			wantURL := ""
+			if tc.primaryURL {
+				wantURL = location
+			}
+			if err != nil || got.Version != tc.want || got.URL != wantURL || newer != tc.newer {
+				t.Fatalf("got %+v newer=%v err=%v", got, newer, err)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 type Metadata struct{ Pkgver, Version string }
 
 var decimalVersionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+var pkgverPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*(_[0-9]+(\.[0-9]+)*)?$`)
 var decimalPattern = regexp.MustCompile(`^[0-9]+$`)
 var metadataLinePattern = regexp.MustCompile(`^[[:space:]]*(pkgbase|pkgname|pkgver|pkgrel|epoch)[[:space:]]*=[[:space:]]*(.*)$`)
 var dependencyLinePattern = regexp.MustCompile(`^[[:space:]]*([^[:space:]=]+)[[:space:]]*=[[:space:]]*(.*)$`)
@@ -34,7 +35,7 @@ func parseMetadata(data []byte, name string) (Metadata, error) {
 	ver, hasVer := values["pkgver"]
 	rel, hasRel := values["pkgrel"]
 	epoch, hasEpoch := values["epoch"]
-	if !hasBase || !hasName || !hasVer || !hasRel || base != name || pkg != name || !decimalVersionPattern.MatchString(ver) || !decimalVersionPattern.MatchString(rel) || (hasEpoch && !decimalPattern.MatchString(epoch)) {
+	if !hasBase || !hasName || !hasVer || !hasRel || base != name || pkg != name || !pkgverPattern.MatchString(ver) || !decimalVersionPattern.MatchString(rel) || (hasEpoch && !decimalPattern.MatchString(epoch)) {
 		return Metadata{}, fmt.Errorf("Invalid single-package .SRCINFO for %s", name)
 	}
 	version := ver + "-" + rel

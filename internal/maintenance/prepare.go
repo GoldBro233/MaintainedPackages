@@ -67,6 +67,45 @@ func (s *Service) latestRelease(ctx context.Context, p Package) (upstreamRelease
 	return upstreamRelease{Version: version}, nil
 }
 
+// resolveUpdate returns the pkgver to package and whether it is newer than
+// current. Each half of a combined pkgver advances independently and is never
+// downgraded. URL is only set when the primary upstream itself advanced.
+func (s *Service) resolveUpdate(ctx context.Context, p Package, current string) (upstreamRelease, bool, error) {
+	primary, component, combined := strings.Cut(current, "_")
+	if combined != (p.ComponentRepo != "") {
+		return upstreamRelease{}, false, fmt.Errorf("pkgver %s does not match the component configuration of %s", current, p.Name)
+	}
+	latest, err := s.latestRelease(ctx, p)
+	if err != nil {
+		return upstreamRelease{}, false, err
+	}
+	order, err := s.compareVersions(ctx, latest.Version, primary)
+	if err != nil {
+		return upstreamRelease{}, false, err
+	}
+	newer := order > 0
+	if !newer {
+		latest = upstreamRelease{Version: primary}
+	}
+	if !combined {
+		return latest, newer, nil
+	}
+	latestComponent, err := s.latestVersion(ctx, Package{UpstreamRepo: p.ComponentRepo, TagPrefix: p.ComponentTagPrefix})
+	if err != nil {
+		return upstreamRelease{}, false, fmt.Errorf("Component %s: %w", p.ComponentRepo, err)
+	}
+	order, err = s.compareVersions(ctx, latestComponent, component)
+	if err != nil {
+		return upstreamRelease{}, false, err
+	}
+	if order > 0 {
+		component = latestComponent
+		newer = true
+	}
+	latest.Version += "_" + component
+	return latest, newer, nil
+}
+
 func (s *Service) latestRedirectRelease(ctx context.Context, p Package) (upstreamRelease, error) {
 	re, err := regexp.Compile(p.VersionRegex)
 	if err != nil || re.NumSubexp() != 1 {
@@ -255,15 +294,10 @@ func (s *Service) Prepare(ctx context.Context, name, dest string, opts PrepareOp
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	latest, err := s.latestRelease(ctx, p)
+	latest, needVerify, err := s.resolveUpdate(ctx, p, current.Pkgver)
 	if err != nil {
 		return PrepareResult{}, err
 	}
-	order, err := s.compareVersions(ctx, latest.Version, current.Pkgver)
-	if err != nil {
-		return PrepareResult{}, err
-	}
-	needVerify := order > 0
 	if needVerify {
 		if err := s.updatePackage(ctx, trusted, latest.Version, latest.URL); err != nil {
 			return PrepareResult{}, err

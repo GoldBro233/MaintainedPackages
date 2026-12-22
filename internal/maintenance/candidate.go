@@ -29,7 +29,7 @@ type candidate struct {
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var fullVersionPattern = regexp.MustCompile(`^([0-9]+:)?[0-9]+(\.[0-9]+)*-[0-9]+(\.[0-9]+)*$`)
+var fullVersionPattern = regexp.MustCompile(`^([0-9]+:)?[0-9]+(\.[0-9]+)*(_[0-9]+(\.[0-9]+)*)?-[0-9]+(\.[0-9]+)*$`)
 
 func parseManifest(data []byte) (Manifest, error) {
 	fields, err := jsonObject(data)

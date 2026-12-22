@@ -21,7 +21,7 @@ func coreMetadata(version, release, epoch string) string {
 
 func TestMetadataVersions(t *testing.T) {
 	for _, tc := range []struct{ version, release, epoch, want string }{
-		{"1.10.0", "1", "", "1.10.0-1"}, {"01.002", "2.1", "0", "01.002-2.1"}, {"1", "2", "0000", "1-2"}, {"1", "2", "00002", "00002:1-2"}, {"1", "2", "99999999999999999999999999999999999999999999999999999999999999999999", "99999999999999999999999999999999999999999999999999999999999999999999:1-2"},
+		{"1.10.0", "1", "", "1.10.0-1"}, {"01.002", "2.1", "0", "01.002-2.1"}, {"5.7.1.12488_0.1.2", "1", "", "5.7.1.12488_0.1.2-1"}, {"1", "2", "0000", "1-2"}, {"1", "2", "00002", "00002:1-2"}, {"1", "2", "99999999999999999999999999999999999999999999999999999999999999999999", "99999999999999999999999999999999999999999999999999999999999999999999:1-2"},
 	} {
 		got, err := parseMetadata([]byte(coreMetadata(tc.version, tc.release, tc.epoch)), "fixture-bin")
 		if err != nil {
@@ -64,7 +64,7 @@ func TestMetadataVersions(t *testing.T) {
 		}
 	}
 	for _, data := range []string{
-		coreMetadata("v1", "1", ""), coreMetadata("1-2", "1", ""), coreMetadata("1..2", "1", ""), coreMetadata("1", "0-1", ""), coreMetadata("1", "1", "-1"), coreMetadata("1", "1", "1.2"), coreMetadata("1", "1", "+1"), coreMetadata("1", "1", " ") + "", strings.ReplaceAll(base, "fixture-bin", "other-bin"), strings.Replace(base, "pkgver = 1.2", "pkgver = 1.2 ", 1), base + "pkgname = split-bin\n",
+		coreMetadata("v1", "1", ""), coreMetadata("1-2", "1", ""), coreMetadata("1..2", "1", ""), coreMetadata("1_", "1", ""), coreMetadata("_1", "1", ""), coreMetadata("1_2_3", "1", ""), coreMetadata("1_v2", "1", ""), coreMetadata("1", "0-1", ""), coreMetadata("1", "1", "-1"), coreMetadata("1", "1", "1.2"), coreMetadata("1", "1", "+1"), coreMetadata("1", "1", " ") + "", strings.ReplaceAll(base, "fixture-bin", "other-bin"), strings.Replace(base, "pkgver = 1.2", "pkgver = 1.2 ", 1), base + "pkgname = split-bin\n",
 	} {
 		if _, err := parseMetadata([]byte(data), "fixture-bin"); err == nil {
 			t.Fatalf("accepted invalid metadata %q", data)

@@ -216,6 +216,39 @@ func TestConfigChecksDisabledRecipesAndExtras(t *testing.T) {
 	}
 }
 
+func TestConfigComponentValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		repo, prefix any
+		valid        bool
+	}{
+		{"valid", "owner/cli", "v", true},
+		{"empty-prefix", "owner/cli", "", true},
+		{"missing-repo", nil, "v", false},
+		{"missing-prefix", "owner/cli", nil, false},
+		{"bad-repo", "owner", "v", false},
+		{"dot-repo", "owner/..", "v", false},
+		{"bad-prefix", "owner/cli", "v/", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := coreRecord()
+			if tc.repo != nil {
+				record["component_repo"] = tc.repo
+			}
+			if tc.prefix != nil {
+				record["component_tag_prefix"] = tc.prefix
+			}
+			cfg, err := parseConfig(coreJSON(t, map[string]any{"packages": []any{record}}))
+			if (err == nil) != tc.valid {
+				t.Fatalf("parse error = %v, want valid=%v", err, tc.valid)
+			}
+			if tc.valid && (cfg.Packages[0].ComponentRepo != tc.repo || cfg.Packages[0].ComponentTagPrefix != tc.prefix) {
+				t.Fatalf("component = %#v", cfg.Packages[0])
+			}
+		})
+	}
+}
+
 func TestConfigRedirectUpstreamValidation(t *testing.T) {
 	valid := map[string]any{
 		"name":          "hillstone-scc-cli",

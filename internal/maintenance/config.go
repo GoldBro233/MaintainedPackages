@@ -17,13 +17,17 @@ type Config struct {
 }
 
 type Package struct {
-	Name          string   `json:"name"`
-	Enabled       bool     `json:"enabled"`
-	UpstreamRepo  string   `json:"upstream_repo,omitempty"`
-	TagPrefix     string   `json:"tag_prefix,omitempty"`
-	UpstreamURL   string   `json:"upstream_url,omitempty"`
-	VersionRegex  string   `json:"version_regex,omitempty"`
-	AURExtraFiles []string `json:"aur_extra_files"`
+	Name         string `json:"name"`
+	Enabled      bool   `json:"enabled"`
+	UpstreamRepo string `json:"upstream_repo,omitempty"`
+	TagPrefix    string `json:"tag_prefix,omitempty"`
+	UpstreamURL  string `json:"upstream_url,omitempty"`
+	VersionRegex string `json:"version_regex,omitempty"`
+	// A component is a second upstream whose version follows the primary one
+	// in pkgver as <upstream>_<component>.
+	ComponentRepo      string   `json:"component_repo,omitempty"`
+	ComponentTagPrefix string   `json:"component_tag_prefix,omitempty"`
+	AURExtraFiles      []string `json:"aur_extra_files"`
 }
 
 func isSafeHTTPSURL(raw string) bool {
@@ -42,6 +46,21 @@ func isSafeHTTPSURL(raw string) bool {
 var packageNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9@._+\-]*$`)
 var upstreamRepoPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.\-]{1,100}$`)
 var tagPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9._+\-]*$`)
+
+func parseGitHubUpstream(repoField, prefixField json.RawMessage) (repo, prefix string, err error) {
+	repo, err = jsonString(repoField)
+	if err != nil || !upstreamRepoPattern.MatchString(repo) {
+		return "", "", fmt.Errorf("invalid repository")
+	}
+	if name := strings.SplitN(repo, "/", 2)[1]; name == "." || name == ".." {
+		return "", "", fmt.Errorf("invalid repository")
+	}
+	prefix, err = jsonString(prefixField)
+	if err != nil || !tagPrefixPattern.MatchString(prefix) {
+		return "", "", fmt.Errorf("invalid tag prefix")
+	}
+	return repo, prefix, nil
+}
 
 func jsonObject(data []byte) (map[string]json.RawMessage, error) {
 	var object map[string]json.RawMessage
@@ -90,7 +109,7 @@ func parseConfig(data []byte) (Config, error) {
 		}
 		for key := range fields {
 			switch key {
-			case "name", "enabled", "upstream_repo", "tag_prefix", "upstream_url", "version_regex", "aur_extra_files":
+			case "name", "enabled", "upstream_repo", "tag_prefix", "upstream_url", "version_regex", "component_repo", "component_tag_prefix", "aur_extra_files":
 			default:
 				return invalid(fmt.Errorf("unknown package field %q", key))
 			}
@@ -109,17 +128,9 @@ func parseConfig(data []byte) (Config, error) {
 			return invalid(fmt.Errorf("missing upstream configuration for %s", p.Name))
 		}
 		if hasGitHub {
-			p.UpstreamRepo, err = jsonString(fields["upstream_repo"])
-			if err != nil || !upstreamRepoPattern.MatchString(p.UpstreamRepo) {
-				return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
-			}
-			repoName := strings.SplitN(p.UpstreamRepo, "/", 2)[1]
-			if repoName == "." || repoName == ".." {
-				return invalid(fmt.Errorf("invalid upstream_repo for %s", p.Name))
-			}
-			p.TagPrefix, err = jsonString(fields["tag_prefix"])
-			if err != nil || !tagPrefixPattern.MatchString(p.TagPrefix) {
-				return invalid(fmt.Errorf("invalid tag_prefix for %s", p.Name))
+			p.UpstreamRepo, p.TagPrefix, err = parseGitHubUpstream(fields["upstream_repo"], fields["tag_prefix"])
+			if err != nil {
+				return invalid(fmt.Errorf("invalid upstream_repo/tag_prefix for %s: %w", p.Name, err))
 			}
 		} else {
 			p.UpstreamURL, err = jsonString(fields["upstream_url"])
@@ -133,6 +144,12 @@ func parseConfig(data []byte) (Config, error) {
 			re, err := regexp.Compile(p.VersionRegex)
 			if err != nil || re.NumSubexp() != 1 {
 				return invalid(fmt.Errorf("version_regex must compile with exactly one capture group for %s", p.Name))
+			}
+		}
+		if fields["component_repo"] != nil || fields["component_tag_prefix"] != nil {
+			p.ComponentRepo, p.ComponentTagPrefix, err = parseGitHubUpstream(fields["component_repo"], fields["component_tag_prefix"])
+			if err != nil {
+				return invalid(fmt.Errorf("invalid component_repo/component_tag_prefix for %s: %w", p.Name, err))
 			}
 		}
 		var enabled *bool

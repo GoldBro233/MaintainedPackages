@@ -130,7 +130,7 @@ maintpkg [--repo <path>] publish <name> <candidate-dir>
 - `--repo` 默认 `.`，必须位于子命令之前；显式指定后可从仓库外调用。`--help` 无需有效仓库，退出 0；参数错误退出 2，运行失败退出 1，诊断写入 stderr。
 - `matrix` 不调用 Git/Arch 工具或网络；无参数时按登记顺序选择启用包，零个启用包输出 `{"include":[]}`。显式空包名、未知或禁用包失败。
 - 候选目录和构建目录必须为仓库外的绝对路径，初始为空或不存在；两者不能重叠，路径各级不能含符号链接。仓库内的 `temp/` 也不能作为这两个参数。
-- `prepare` 支持两种互斥的上游来源模式：GitHub Releases（`upstream_repo` + `tag_prefix`，访问 `/releases/latest`）以及 HTTP 重定向（`upstream_url` + `version_regex`，发送不跟随重定向的 `HEAD` 请求并从 `https://` `Location` 提取唯一捕获组作为版本、同步更新 PKGBUILD 中的静态 `_upstream_url=`）。两种模式均仅接受数字点分版本并使用 `vercmp` 比较；当前不支持预发布版本字符串或 split packages，`pkgbase` / `pkgname` 必须与登记名一致。
+- `prepare` 支持两种互斥的上游来源模式：GitHub Releases（`upstream_repo` + `tag_prefix`，访问 `/releases/latest`）以及 HTTP 重定向（`upstream_url` + `version_regex`，发送不跟随重定向的 `HEAD` 请求并从 `https://` `Location` 提取唯一捕获组作为版本、同步更新 PKGBUILD 中的静态 `_upstream_url=`）。两种模式均仅接受数字点分版本并使用 `vercmp` 比较。包可另设组件上游（`component_repo` + `component_tag_prefix`，查询其最新 GitHub Release），此时 `pkgver` 必须为 `<上游版本>_<组件版本>`，两部分分别比较且互不降级，任一方更新都会改写 `pkgver` 并将 `pkgrel` 重置为 1；当前不支持预发布版本字符串或 split packages，`pkgbase` / `pkgname` 必须与登记名一致。
 - `prepare` 必要时更新版本、校验来源，生成 .SRCINFO，并读取 AUR 基线；AUR 不可读会失败，只有成功读取且确实无 refs 的空仓库才视为首次发布。
 - 准备阶段的 makepkg/updpkgsums 将 `SRCDEST` 固定在操作自己的临时工作目录，保证已校验的下载型附加文件可进入候选；其他 makepkg 配置继续继承调用环境，构建阶段保留调用者的输出和缓存设置。
 - 候选为 `manifest.json` 和 `package/` 下的白名单文件。manifest 记录 `package`、`source_commit`、`version`、`aur_commit`、`files`、`aur_files`，文件散列使用 SHA-256。
@@ -191,7 +191,7 @@ gh workflow run maintain-packages.yml \
 ## 新增或停用包
 
 - 新增 `packages/<name>/PKGBUILD`、生成的 `.SRCINFO` 和需要跟踪的本地文件；在同目录的 `AGENTS.md` 记录包专属打包方式、约束和验证重点，不复制根文档的通用流程。
-- 在 `packages.json` 添加 `name`、布尔 `enabled`，以及互斥的上游字段之一：`upstream_repo`（`owner/repo`）+ `tag_prefix`，或 `upstream_url`（`https://`）+ `version_regex`（仅含一个捕获组）；额外字段仅支持 `aur_extra_files`，包名不得重复。
+- 在 `packages.json` 添加 `name`、布尔 `enabled`，以及互斥的上游字段之一：`upstream_repo`（`owner/repo`）+ `tag_prefix`，或 `upstream_url`（`https://`）+ `version_regex`（仅含一个捕获组）；可选字段为 `aur_extra_files`，以及必须成对出现的 `component_repo` + `component_tag_prefix`，包名不得重复。
 - 需要送到 AUR 的安装钩子、许可证或其他文件必须列入 `aur_extra_files`。PKGBUILD / .SRCINFO 自动管理，不要重复列入。附加文件使用包目录下的相对路径，不能包含 `..`、`.git`、`src`、`pkg` 路径组件或符号链接。
 - 本地附加文件必须被提交，才能进入从 HEAD 准备的候选。下载型附加文件可由 `source=("文件名::URL")` 配合校验和在准备阶段生成，不必预先存在于 GitHub 包目录。
 - 停用时设置 `enabled=false`，保留有效配方和元数据；不需要复制一份新的单包工作流。
